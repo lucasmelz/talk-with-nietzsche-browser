@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
 import { KokoroTTS } from "kokoro-js";
 import { Lipsync } from "wawa-lipsync";
-
 const AIServicesContext = createContext();
 
 export const AIServicesProvider = ({ children }) => {
@@ -73,28 +72,57 @@ export const AIServicesProvider = ({ children }) => {
         initPromptAPI();
     }, []);
 
-    // Initialize TTS pipeline
+    const [progressItems, setProgressItems] = useState({});
+
+    // Initialize KokoroTTS directly using WebGPU
     useEffect(() => {
         const initTTS = async () => {
             try {
+                const isWebGPU = !!navigator.gpu;
+                const device = isWebGPU ? "webgpu" : "wasm";
+                const dtype = isWebGPU ? "fp32" : "q8";
+
+                console.log(`Initializing KokoroTTS on device: ${device} with dtype: ${dtype}`);
+
                 const synthesizer = await KokoroTTS.from_pretrained(
                     "onnx-community/Kokoro-82M-v1.0-ONNX",
                     {
-                        dtype: "q8",
-                        progress_callback: (progress) => {
-                            if (progress.status === "progress" && progress.total) {
-                                const pct = Math.round((progress.loaded / progress.total) * 100);
-                                setDownloadProgress((prev) => ({ ...prev, tts: pct }));
+                        dtype: dtype,
+                        device: device,
+                        progress_callback: (payload) => {
+                            // Track progress per file
+                            if (
+                                payload.status === "progress" ||
+                                payload.status === "downloading" ||
+                                payload.status === "initiate" ||
+                                payload.status === "done"
+                            ) {
+                                const file = payload.file || payload.name || "model";
+                                setProgressItems((prev) => {
+                                    const next = { ...prev };
+                                    if (payload.status === "initiate") {
+                                        next[file] = { loaded: 0, total: 100 };
+                                    } else if (payload.status === "progress" && payload.total) {
+                                        next[file] = { loaded: payload.loaded, total: payload.total };
+                                    } else if (payload.status === "done") {
+                                        next[file] = {
+                                            loaded: next[file]?.total || 100,
+                                            total: next[file]?.total || 100,
+                                        };
+                                    }
+                                    return next;
+                                });
                             }
                         },
                     }
                 );
 
                 ttsPipelineRef.current = synthesizer;
+                console.log("KokoroTTS initialized successfully");
                 setDownloadProgress((prev) => ({ ...prev, tts: 100 }));
                 setModelStatus((prev) => ({ ...prev, tts: "ready" }));
             } catch (err) {
-                console.error("TTS pipeline initialization failed:", err);
+                console.error("KokoroTTS initialization failed:", err);
                 setErrorMessage(
                     (prev) => (prev ? prev + " | " : "") + "TTS model failed to load: " + err.message
                 );
@@ -104,6 +132,21 @@ export const AIServicesProvider = ({ children }) => {
 
         initTTS();
     }, []);
+
+    // Calculate generic TTS progress from the tracked files
+    useEffect(() => {
+        const files = Object.values(progressItems);
+        if (files.length === 0) return;
+        const loaded = files.reduce((acc, curr) => acc + (curr.loaded || 0), 0);
+        const total = files.reduce((acc, curr) => acc + (curr.total || 0), 0);
+        if (total > 0) {
+            const pct = Math.round((loaded / total) * 100);
+            setDownloadProgress((prev) => ({
+                ...prev,
+                tts: Math.max(prev.tts, pct),
+            }));
+        }
+    }, [progressItems]);
 
     const isReady = modelStatus.prompt === "ready" && modelStatus.tts === "ready";
     const isLoading = modelStatus.prompt === "loading" || modelStatus.tts === "loading";
