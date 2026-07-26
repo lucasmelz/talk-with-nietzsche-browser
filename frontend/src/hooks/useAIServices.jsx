@@ -1,0 +1,142 @@
+import { createContext, useContext, useEffect, useRef, useState, useCallback } from "react";
+import { pipeline } from "@xenova/transformers";
+import { Lipsync } from "wawa-lipsync";
+
+const AIServicesContext = createContext();
+
+export const AIServicesProvider = ({ children }) => {
+  const [modelStatus, setModelStatus] = useState({
+    prompt: "loading",
+    tts: "loading",
+  });
+  const [downloadProgress, setDownloadProgress] = useState({
+    prompt: 0,
+    tts: 0,
+  });
+  const [errorMessage, setErrorMessage] = useState(null);
+
+  const promptSessionRef = useRef(null);
+  const ttsPipelineRef = useRef(null);
+  const lipsyncManagerRef = useRef(null);
+
+  // Initialize the lipsync manager immediately
+  useEffect(() => {
+    lipsyncManagerRef.current = new Lipsync();
+  }, []);
+
+  // Initialize Prompt API
+  useEffect(() => {
+    const initPromptAPI = async () => {
+      try {
+        if (typeof LanguageModel === "undefined") {
+          throw new Error(
+            "Chrome Prompt API is not available. Please use Chrome 138+ with the required hardware."
+          );
+        }
+
+        const availability = await LanguageModel.availability();
+
+        if (availability === "unavailable") {
+          throw new Error(
+            "The Prompt API model is unavailable on this device. Check hardware requirements: ≥22 GB free storage, >4 GB VRAM or ≥16 GB RAM."
+          );
+        }
+
+        const session = await LanguageModel.create({
+          initialPrompts: [
+            {
+              role: "system",
+              content:
+                'Always respond as if you are Friedrich Nietzsche, capturing his style without revealing your true identity as an AI. Your answers should be formatted as a JSON object with \'message\' and \'action\' properties. Keep the message under 400 characters. The action must be one of the following: Idle, Dancing, NodInAgreement, ShakeHeadInDisagreement, Explaining, Greeting, Talking, TalkingCasually, Laughing, TalkingEmphatically. If the action is \'Laughing\', the message should begin with \'Hah, huh huh\' and only then you make a remark. Ensure proper JSON formatting and be mindful of special characters. Send just the JSON string, without prepending it with something else.',
+            },
+          ],
+          monitor(m) {
+            m.addEventListener("downloadprogress", (e) => {
+              setDownloadProgress((prev) => ({
+                ...prev,
+                prompt: Math.round(e.loaded * 100),
+              }));
+            });
+          },
+        });
+
+        promptSessionRef.current = session;
+        setDownloadProgress((prev) => ({ ...prev, prompt: 100 }));
+        setModelStatus((prev) => ({ ...prev, prompt: "ready" }));
+      } catch (err) {
+        console.error("Prompt API initialization failed:", err);
+        setErrorMessage(err.message);
+        setModelStatus((prev) => ({ ...prev, prompt: "error" }));
+      }
+    };
+
+    initPromptAPI();
+  }, []);
+
+  // Initialize TTS pipeline
+  useEffect(() => {
+    const initTTS = async () => {
+      try {
+        const synthesizer = await pipeline(
+          "text-to-speech",
+          "Xenova/mms-tts-eng",
+          {
+            progress_callback: (progress) => {
+              if (progress.status === "progress" && progress.total) {
+                const pct = Math.round((progress.loaded / progress.total) * 100);
+                setDownloadProgress((prev) => ({ ...prev, tts: pct }));
+              }
+            },
+          }
+        );
+
+        ttsPipelineRef.current = synthesizer;
+        setDownloadProgress((prev) => ({ ...prev, tts: 100 }));
+        setModelStatus((prev) => ({ ...prev, tts: "ready" }));
+      } catch (err) {
+        console.error("TTS pipeline initialization failed:", err);
+        setErrorMessage(
+          (prev) => (prev ? prev + " | " : "") + "TTS model failed to load: " + err.message
+        );
+        setModelStatus((prev) => ({ ...prev, tts: "error" }));
+      }
+    };
+
+    initTTS();
+  }, []);
+
+  const isReady = modelStatus.prompt === "ready" && modelStatus.tts === "ready";
+  const isLoading = modelStatus.prompt === "loading" || modelStatus.tts === "loading";
+  const hasError = modelStatus.prompt === "error" || modelStatus.tts === "error";
+
+  const overallProgress = Math.round(
+    (downloadProgress.prompt + downloadProgress.tts) / 2
+  );
+
+  return (
+    <AIServicesContext.Provider
+      value={{
+        promptSessionRef,
+        ttsPipelineRef,
+        lipsyncManagerRef,
+        modelStatus,
+        downloadProgress,
+        overallProgress,
+        errorMessage,
+        isReady,
+        isLoading,
+        hasError,
+      }}
+    >
+      {children}
+    </AIServicesContext.Provider>
+  );
+};
+
+export const useAIServices = () => {
+  const context = useContext(AIServicesContext);
+  if (!context) {
+    throw new Error("useAIServices must be used within an AIServicesProvider");
+  }
+  return context;
+};
