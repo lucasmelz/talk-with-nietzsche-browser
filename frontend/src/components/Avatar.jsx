@@ -72,28 +72,44 @@ export function Avatar(props) {
     if (actions["Idle"]) {
       actions["Idle"].reset().fadeIn(0.5).play();
     }
-  }, [action, actions]);
+  }, [actions]);
 
   // Play action animation + audio when a new message arrives
   useEffect(() => {
-    if (!loading && message && actions[action]) {
-      actions[action].reset().fadeIn(0.5).play();
+    if (loading || !message || !actions[action]) return;
 
-      // Play the generated audio
-      if (audioRef?.current) {
-        audioRef.current.play().catch((err) => {
-          console.warn("Audio playback failed:", err);
-        });
+    const audio = audioRef?.current;
+    const current = actions[action];
+    const idle = actions["Idle"];
+
+    // Loop the gesture for as long as the audio plays
+    current.reset();
+    current.setLoop(THREE.LoopRepeat, Infinity);
+    current.clampWhenFinished = false;
+    current.fadeIn(0.5).play();
+
+    const backToIdle = () => {
+      if (idle) {
+        idle.reset().fadeIn(0.5).play();
       }
+      current.fadeOut(0.5);
+    };
 
-      // Fade back to Idle after the animation duration
-      const duration = actions[action].getClip().duration * 1000;
-      const timeoutId = setTimeout(() => {
-        actions[action].crossFadeTo(actions["Idle"]);
-      }, duration);
-
-      return () => clearTimeout(timeoutId);
+    if (!audio) {
+      backToIdle();
+      return;
     }
+
+    audio.addEventListener("ended", backToIdle);
+    audio.play().catch((err) => {
+      console.warn("Audio playback failed:", err);
+      backToIdle(); // don't get stuck mid-gesture if autoplay is blocked
+    });
+
+    return () => {
+      audio.removeEventListener("ended", backToIdle);
+      current.fadeOut(0.2);
+    };
   }, [message, loading, actions, action, audioRef]);
 
   return (
