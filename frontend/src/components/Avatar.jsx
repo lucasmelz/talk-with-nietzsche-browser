@@ -68,49 +68,67 @@ export function Avatar(props) {
   });
 
   // Play Idle on mount
+  const idleStarted = useRef(false);
   useEffect(() => {
-    if (actions["Idle"]) {
-      actions["Idle"].reset().fadeIn(0.5).play();
-    }
+    if (idleStarted.current || !actions["Idle"]) return;
+    idleStarted.current = true;
+    actions["Idle"].reset().fadeIn(0.5).play();
   }, [actions]);
 
-  // Play action animation + audio when a new message arrives
+  // Read these through refs so they don't re-trigger the effect
+  const actionsRef = useRef(actions);
+  const actionNameRef = useRef(action);
+  actionsRef.current = actions;
+  actionNameRef.current = action;
+
+  const FADE_IN = 0.4;
+  const FADE_OUT = 0.8;
+
   useEffect(() => {
-    if (loading || !message || !actions[action]) return;
+    if (!message) return;
 
     const audio = audioRef?.current;
-    const current = actions[action];
-    const idle = actions["Idle"];
+    const current = actionsRef.current[actionNameRef.current];
+    const idle = actionsRef.current["Idle"];
+    if (!current || !audio || !audio.src) return;
 
-    // Loop the gesture for as long as the audio plays
-    current.reset();
-    current.setLoop(THREE.LoopRepeat, Infinity);
-    current.clampWhenFinished = false;
-    current.fadeIn(0.5).play();
+    let started = false;
+
+    const startGesture = () => {
+      if (started) return;
+      started = true;
+      current.reset();
+      current.setLoop(THREE.LoopRepeat, Infinity);
+      current.clampWhenFinished = false;
+      current.fadeIn(FADE_IN).play();
+      idle?.fadeOut(FADE_IN);
+    };
 
     const backToIdle = () => {
+      if (!started) return;      // never started → nothing to unwind, no flash
+      started = false;
       if (idle) {
-        idle.reset().fadeIn(0.5).play();
+        idle.enabled = true;
+        idle.play();
+        idle.fadeIn(FADE_OUT);
       }
-      current.fadeOut(0.5);
+      current.fadeOut(FADE_OUT);
     };
 
-    if (!audio) {
-      backToIdle();
-      return;
-    }
-
+    audio.addEventListener("playing", startGesture);
     audio.addEventListener("ended", backToIdle);
-    audio.play().catch((err) => {
-      console.warn("Audio playback failed:", err);
-      backToIdle(); // don't get stuck mid-gesture if autoplay is blocked
-    });
+    audio.addEventListener("error", backToIdle);
+
+    audio.currentTime = 0;
+    audio.play().catch((err) => console.warn("Audio playback failed:", err));
 
     return () => {
+      audio.removeEventListener("playing", startGesture);
       audio.removeEventListener("ended", backToIdle);
-      current.fadeOut(0.2);
+      audio.removeEventListener("error", backToIdle);
+      backToIdle();
     };
-  }, [message, loading, actions, action, audioRef]);
+  }, [message, audioRef]);
 
   return (
     <group {...props} dispose={null} ref={group}>
