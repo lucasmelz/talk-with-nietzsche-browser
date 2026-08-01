@@ -1,6 +1,8 @@
 import { useRef } from "react";
 import { useChat } from "../hooks/useChat";
 import { useAIServices } from "../hooks/useAIServices";
+import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
+import { useEffect } from "react";
 
 export const UI = ({ hidden, ...props }) => {
   const input = useRef();
@@ -15,11 +17,59 @@ export const UI = ({ hidden, ...props }) => {
     downloadProgress,
   } = useAIServices();
 
+  const {
+    isSupported: micSupported,
+    isListening,
+    transcript,
+    interimTranscript,
+    error: micError,
+    startListening,
+    stopListening,
+    resetTranscript,
+  } = useSpeechRecognition();
+
   const sendMessage = () => {
     const text = input.current.value;
     if (!chatLoading && isReady && text.trim()) {
       chat(text);
       input.current.value = "";
+    }
+  };
+
+
+  // While the mic is on, mirror live speech into the input so the user
+  // can see what's being picked up (interim = grey/uncommitted words).
+  useEffect(() => {
+    if (!isListening) return;
+    if (input.current) {
+      input.current.value = [transcript, interimTranscript]
+        .filter(Boolean)
+        .join(" ");
+    }
+  }, [isListening, transcript, interimTranscript]);
+
+  // Recognition stops itself after a pause in speech (continuous: false).
+  // Leave the transcribed text sitting in the input — the user reviews it
+  // and sends it themselves (click Send or press Enter), same as typing.
+  const wasListeningRef = useRef(false);
+  useEffect(() => {
+    if (wasListeningRef.current && !isListening) {
+      if (input.current) {
+        input.current.value = transcript.trim();
+        input.current.focus();
+      }
+      resetTranscript();
+    }
+    wasListeningRef.current = isListening;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isListening]);
+
+  const toggleMic = () => {
+    if (!isReady || chatLoading) return;
+    if (isListening) {
+      stopListening();
+    } else {
+      startListening();
     }
   };
 
@@ -98,20 +148,43 @@ export const UI = ({ hidden, ...props }) => {
       <div className="flex items-center gap-2 pointer-events-auto max-w-screen-sm w-full mx-auto">
         <input
           className="w-full placeholder:text-gray-800 placeholder:italic p-4 rounded-md bg-opacity-50 bg-white backdrop-blur-md disabled:opacity-50"
-          placeholder={
-            getInputPlaceholder()
-          }
+          placeholder={getInputPlaceholder()}
           ref={input}
-          disabled={!isReady || chatLoading}
+          disabled={!isReady || chatLoading || isListening}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               sendMessage();
             }
           }}
         />
+
+        {micSupported && (
+          <button
+            type="button"
+            onClick={toggleMic}
+            disabled={!isReady || chatLoading}
+            title={isListening ? "Stop listening" : "Speak your message"}
+            aria-pressed={isListening}
+            className={`p-4 rounded-md font-semibold shrink-0 transition-colors ${isListening
+              ? "bg-red-500 hover:bg-red-600 text-white animate-pulse"
+              : "bg-white bg-opacity-50 backdrop-blur-md hover:bg-opacity-70 text-gray-800"
+              } ${!isReady || chatLoading ? "cursor-not-allowed opacity-30" : ""}`}
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="w-5 h-5"
+            >
+              <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z" />
+              <path d="M19 11a1 1 0 1 0-2 0 5 5 0 0 1-10 0 1 1 0 1 0-2 0 7 7 0 0 0 6 6.92V20H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-2.08A7 7 0 0 0 19 11Z" />
+            </svg>
+          </button>
+        )}
+
         <button
           disabled={chatLoading || !isReady}
-          onClick={sendMessage}
+          onClick={() => sendMessage()}
           className={`bg-indigo-500 hover:bg-indigo-600 text-white p-4 px-10 font-semibold uppercase rounded-md ${chatLoading || !isReady ? "cursor-not-allowed opacity-30" : ""
             }`}
         >
