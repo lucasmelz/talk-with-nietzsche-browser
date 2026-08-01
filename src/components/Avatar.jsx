@@ -14,7 +14,9 @@ export function Avatar(props) {
   const morphTargetSmoothing = 0.3;
 
   const group = useRef();
-  const { nodes, materials, scene } = useGLTF("/models/nietzsche.glb");
+    const { nodes, materials, scene } = useGLTF(
+    `${import.meta.env.BASE_URL}models/nietzsche.glb`
+  );
   const { actions } = useAnimationsLoader(animationsData, group);
 
   // Helper to lerp a morph target across all skinned meshes
