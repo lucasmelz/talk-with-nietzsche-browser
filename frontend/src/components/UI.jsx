@@ -4,7 +4,7 @@ import { useAIServices } from "../hooks/useAIServices";
 
 export const UI = ({ hidden, ...props }) => {
   const input = useRef();
-  const { chat, loading } = useChat();
+  const { chat, loading: chatLoading } = useChat();
   const {
     isReady,
     isLoading,
@@ -17,7 +17,7 @@ export const UI = ({ hidden, ...props }) => {
 
   const sendMessage = () => {
     const text = input.current.value;
-    if (!loading && isReady && text.trim()) {
+    if (!chatLoading && isReady && text.trim()) {
       chat(text);
       input.current.value = "";
     }
@@ -26,6 +26,13 @@ export const UI = ({ hidden, ...props }) => {
   if (hidden) {
     return null;
   }
+
+  const getInputPlaceholder = () => {
+    if (chatLoading) return "Nietzsche is thinking...";
+    if (isReady) return "Type a message...";
+    if (isLoading) return "Loading AI models...";
+    return "AI unavailable";
+  };
 
   return (
     <div className="fixed left-0 right-0 bottom-0 z-10 flex justify-between p-4 flex-col pointer-events-none">
@@ -87,28 +94,15 @@ export const UI = ({ hidden, ...props }) => {
         </div>
       )}
 
-      {/* Chat loading indicator */}
-      {loading && (
-        <div className="pointer-events-auto max-w-screen-sm w-full mx-auto mb-2">
-          <div className="bg-white bg-opacity-60 backdrop-blur-md px-4 py-2 rounded-md text-gray-600 text-sm italic">
-            Nietzsche is thinking...
-          </div>
-        </div>
-      )}
-
       {/* Input area */}
       <div className="flex items-center gap-2 pointer-events-auto max-w-screen-sm w-full mx-auto">
         <input
           className="w-full placeholder:text-gray-800 placeholder:italic p-4 rounded-md bg-opacity-50 bg-white backdrop-blur-md disabled:opacity-50"
           placeholder={
-            isReady
-              ? "Type a message..."
-              : isLoading
-                ? "Loading AI models..."
-                : "AI unavailable"
+            getInputPlaceholder()
           }
           ref={input}
-          disabled={!isReady}
+          disabled={!isReady || chatLoading}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               sendMessage();
@@ -116,9 +110,9 @@ export const UI = ({ hidden, ...props }) => {
           }}
         />
         <button
-          disabled={loading || !isReady}
+          disabled={chatLoading || !isReady}
           onClick={sendMessage}
-          className={`bg-indigo-500 hover:bg-indigo-600 text-white p-4 px-10 font-semibold uppercase rounded-md ${loading || !isReady ? "cursor-not-allowed opacity-30" : ""
+          className={`bg-indigo-500 hover:bg-indigo-600 text-white p-4 px-10 font-semibold uppercase rounded-md ${chatLoading || !isReady ? "cursor-not-allowed opacity-30" : ""
             }`}
         >
           Send
