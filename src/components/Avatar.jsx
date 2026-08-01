@@ -205,4 +205,4 @@ export function Avatar(props) {
   );
 }
 
-useGLTF.preload("/models/nietzsche.glb");
+useGLTF.preload(`${import.meta.env.BASE_URL}models/nietzsche.glb`);
