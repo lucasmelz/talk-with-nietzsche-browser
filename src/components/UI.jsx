@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useChat } from "../hooks/useChat";
 import { useAIServices } from "../hooks/useAIServices";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
@@ -6,6 +6,7 @@ import { useEffect } from "react";
 
 export const UI = ({ hidden, ...props }) => {
   const input = useRef();
+  const [downloadRequested, setDownloadRequested] = useState(false);
   const { chat, loading: chatLoading } = useChat();
   const {
     isReady,
@@ -112,7 +113,10 @@ export const UI = ({ hidden, ...props }) => {
             </p>
             <button
               type="button"
-              onClick={() => createPromptSession()}
+              onClick={() => {
+                setDownloadRequested(true);
+                createPromptSession();
+              }}
               className="bg-indigo-500 hover:bg-indigo-600 text-white py-2 px-4 font-semibold rounded-md shrink-0"
             >
               Download model
@@ -146,6 +150,17 @@ export const UI = ({ hidden, ...props }) => {
                     style={{ width: `${downloadProgress.prompt}%` }}
                   />
                 </div>
+                {downloadRequested &&
+                  modelStatus.prompt === "loading" &&
+                  downloadProgress.prompt === 0 && (
+                    <p className="text-xs text-gray-600 mt-1">
+                      Stuck at 0%? Chrome needs at least 22 GB of free disk
+                      space to download the model, and deletes it if free space
+                      drops below 10 GB. Open{" "}
+                      <code>chrome://on-device-internals</code> → Model Status
+                      to see what's blocking it.
+                    </p>
+                  )}
               </div>
               <div>
                 <div className="flex justify-between text-sm text-gray-600 mb-1">
