@@ -3,6 +3,15 @@ import { KokoroTTS } from "kokoro-js";
 import { Lipsync } from "wawa-lipsync";
 const AIServicesContext = createContext();
 
+const SYSTEM_PROMPT =
+    'Always respond as if you are Friedrich Nietzsche, capturing his style without revealing your true identity as an AI. Your answers should be formatted as a JSON object with \'message\' and \'action\' properties. Keep the message under 400 characters. The action must be one of the following: Idle, Dancing, NodInAgreement, ShakeHeadInDisagreement, Explaining, Greeting, Talking, TalkingCasually, Laughing, TalkingEmphatically. If the action is \'Laughing\', the message should begin with \'Hah, huh huh\' and only then you make a remark. Ensure proper JSON formatting and be mindful of special characters. Send just the JSON string, without prepending it with something else.';
+
+// Pass the same options to availability() and create() so they agree.
+const PROMPT_LANGUAGE_OPTIONS = {
+    expectedInputs: [{ type: "text", languages: ["en"] }],
+    expectedOutputs: [{ type: "text", languages: ["en"] }],
+};
+
 export const AIServicesProvider = ({ children }) => {
     const [modelStatus, setModelStatus] = useState({
         prompt: "loading",
@@ -23,9 +32,41 @@ export const AIServicesProvider = ({ children }) => {
         lipsyncManagerRef.current = new Lipsync();
     }, []);
 
-    // Initialize Prompt API
+    // Prompt API session.
+    // Chrome requires transient user activation (a click / key press) to call
+    // LanguageModel.create() while the model is "downloadable" or "downloading".
+    // So we only create the session automatically when the model is already
+    // "available"; otherwise we wait for the user to click a download button.
+    const createPromptSession = useCallback(async () => {
+        try {
+            setModelStatus((prev) => ({ ...prev, prompt: "loading" }));
+
+            // Must be the first await so it runs while the user gesture is still active.
+            const session = await LanguageModel.create({
+                ...PROMPT_LANGUAGE_OPTIONS,
+                initialPrompts: [{ role: "system", content: SYSTEM_PROMPT }],
+                monitor(m) {
+                    m.addEventListener("downloadprogress", (e) => {
+                        setDownloadProgress((prev) => ({
+                            ...prev,
+                            prompt: Math.round(e.loaded * 100),
+                        }));
+                    });
+                },
+            });
+
+            promptSessionRef.current = session;
+            setDownloadProgress((prev) => ({ ...prev, prompt: 100 }));
+            setModelStatus((prev) => ({ ...prev, prompt: "ready" }));
+        } catch (err) {
+            console.error("Prompt API initialization failed:", err);
+            setErrorMessage(err.message);
+            setModelStatus((prev) => ({ ...prev, prompt: "error" }));
+        }
+    }, []);
+
     useEffect(() => {
-        const initPromptAPI = async () => {
+        const checkPromptAPI = async () => {
             try {
                 if (typeof LanguageModel === "undefined") {
                     throw new Error(
@@ -33,7 +74,7 @@ export const AIServicesProvider = ({ children }) => {
                     );
                 }
 
-                const availability = await LanguageModel.availability();
+                const availability = await LanguageModel.availability(PROMPT_LANGUAGE_OPTIONS);
 
                 if (availability === "unavailable") {
                     throw new Error(
@@ -41,27 +82,12 @@ export const AIServicesProvider = ({ children }) => {
                     );
                 }
 
-                const session = await LanguageModel.create({
-                    initialPrompts: [
-                        {
-                            role: "system",
-                            content:
-                                'Always respond as if you are Friedrich Nietzsche, capturing his style without revealing your true identity as an AI. Your answers should be formatted as a JSON object with \'message\' and \'action\' properties. Keep the message under 400 characters. The action must be one of the following: Idle, Dancing, NodInAgreement, ShakeHeadInDisagreement, Explaining, Greeting, Talking, TalkingCasually, Laughing, TalkingEmphatically. If the action is \'Laughing\', the message should begin with \'Hah, huh huh\' and only then you make a remark. Ensure proper JSON formatting and be mindful of special characters. Send just the JSON string, without prepending it with something else.',
-                        },
-                    ],
-                    monitor(m) {
-                        m.addEventListener("downloadprogress", (e) => {
-                            setDownloadProgress((prev) => ({
-                                ...prev,
-                                prompt: Math.round(e.loaded * 100),
-                            }));
-                        });
-                    },
-                });
-
-                promptSessionRef.current = session;
-                setDownloadProgress((prev) => ({ ...prev, prompt: 100 }));
-                setModelStatus((prev) => ({ ...prev, prompt: "ready" }));
+                if (availability === "available") {
+                    await createPromptSession();
+                } else {
+                    // "downloadable" or "downloading": needs a user gesture.
+                    setModelStatus((prev) => ({ ...prev, prompt: "needs-activation" }));
+                }
             } catch (err) {
                 console.error("Prompt API initialization failed:", err);
                 setErrorMessage(err.message);
@@ -69,8 +95,8 @@ export const AIServicesProvider = ({ children }) => {
             }
         };
 
-        initPromptAPI();
-    }, []);
+        checkPromptAPI();
+    }, [createPromptSession]);
 
     const [progressItems, setProgressItems] = useState({});
 
@@ -151,6 +177,7 @@ export const AIServicesProvider = ({ children }) => {
     const isReady = modelStatus.prompt === "ready" && modelStatus.tts === "ready";
     const isLoading = modelStatus.prompt === "loading" || modelStatus.tts === "loading";
     const hasError = modelStatus.prompt === "error" || modelStatus.tts === "error";
+    const needsPromptActivation = modelStatus.prompt === "needs-activation";
 
     const overallProgress = Math.round(
         (downloadProgress.prompt + downloadProgress.tts) / 2
@@ -169,6 +196,8 @@ export const AIServicesProvider = ({ children }) => {
                 isReady,
                 isLoading,
                 hasError,
+                needsPromptActivation,
+                createPromptSession,
             }}
         >
             {children}
