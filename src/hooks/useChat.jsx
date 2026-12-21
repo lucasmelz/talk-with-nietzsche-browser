@@ -17,6 +17,17 @@ const animationOptions = [
 ];
 
 /**
+ * Remove markdown formatting (*emphasis*, _emphasis_, # headings, `code`,
+ * ~strike~) so the TTS model doesn't read the symbols out loud.
+ */
+function stripMarkdown(text) {
+  return String(text ?? "")
+    .replace(/[*_#`~]+/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
+/**
    * Convert a Float32Array of audio samples to a WAV Blob.
    */
 function float32ToWavBlob(float32Array, sampleRate) {
@@ -100,7 +111,7 @@ export const ChatProvider = ({ children }) => {
       const rawResponse = await promptSessionRef.current.prompt(userMessage);
       const nietzscheResponse = parseJsonWithCleanup(rawResponse);
       const nietzscheAction = nietzscheResponse.action;
-      const nietzscheMessage = nietzscheResponse.message;
+      const nietzscheMessage = stripMarkdown(nietzscheResponse.message);
 
       console.log("Action:", nietzscheAction);
       console.log("Message:", nietzscheMessage);
